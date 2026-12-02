@@ -1,0 +1,90 @@
+{
+  "title": "Smart Warehouse",
+  "uid": "smart-warehouse",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Consumer lag по партициям",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "warehouse-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consumer_lag",
+          "legendFormat": "{{partition}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "warehouse-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Обработано событий в секунду",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "warehouse-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event_type) (rate(events_processed_total[1m]))",
+          "legendFormat": "{{event_type}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "warehouse-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Ошибки записи в Cassandra за минуту",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "warehouse-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(cassandra_write_errors_total[1m]))",
+          "legendFormat": "Ошибки",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "warehouse-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

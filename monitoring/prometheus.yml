@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: warehouse-consumer
+    scrape_timeout: 8s
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['consumer:8000']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: consumer_lag
+        action: drop
+  - job_name: warehouse-kafka-lag
+    scrape_timeout: 8s
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['wms:8000']

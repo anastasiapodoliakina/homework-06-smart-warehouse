@@ -1,0 +1,141 @@
+name: smart-warehouse-dz6
+
+x-cassandra: &cassandra
+  image: cassandra:4.1
+  environment:
+    CASSANDRA_CLUSTER_NAME: SmartWarehouse
+    CASSANDRA_SEEDS: cassandra-1
+    CASSANDRA_DC: datacenter1
+    CASSANDRA_RACK: rack1
+    CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    MAX_HEAP_SIZE: 768M
+    HEAP_NEWSIZE: 192M
+  healthcheck:
+    test: [CMD-SHELL, "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null 2>&1"]
+    interval: 10s
+    timeout: 8s
+    retries: 40
+    start_period: 35s
+
+x-app: &app
+  image: python:3.11-slim
+  working_dir: /app
+  environment:
+    PYTHONPATH: /deps
+    PYTHONUNBUFFERED: '1'
+    PYTHONDONTWRITEBYTECODE: '1'
+  volumes:
+    - .:/app:ro
+    - python-deps:/deps:ro
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka:/var/lib/kafka/data
+    healthcheck:
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1']
+      interval: 10s
+      timeout: 10s
+      retries: 25
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.7.1
+    depends_on:
+      kafka: {condition: service_healthy}
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xms128m -Xmx256m
+    ports: ['127.0.0.1:8081:8081']
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://localhost:8081/subjects >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 25
+
+  cassandra-1:
+    <<: *cassandra
+    container_name: cassandra-1
+    volumes: [cassandra-1:/var/lib/cassandra]
+
+  cassandra-2:
+    <<: *cassandra
+    container_name: cassandra-2
+    depends_on:
+      cassandra-1: {condition: service_healthy}
+    volumes: [cassandra-2:/var/lib/cassandra]
+
+  cassandra-3:
+    <<: *cassandra
+    container_name: cassandra-3
+    depends_on:
+      cassandra-2: {condition: service_healthy}
+    volumes: [cassandra-3:/var/lib/cassandra]
+
+  init:
+    <<: *app
+    volumes:
+      - .:/app:ro
+      - python-deps:/deps
+    command:
+      - sh
+      - -ec
+      - python -m pip install --no-cache-dir --upgrade --target /deps -r requirements.txt && python -m app.init
+    depends_on:
+      cassandra-1: {condition: service_healthy}
+      cassandra-2: {condition: service_healthy}
+      cassandra-3: {condition: service_healthy}
+      schema-registry: {condition: service_healthy}
+
+  wms:
+    <<: *app
+    command: python -m uvicorn app.api:wms --host 0.0.0.0 --port 8000
+    depends_on:
+      init: {condition: service_completed_successfully}
+    ports: ['127.0.0.1:8000:8000']
+
+  consumer:
+    <<: *app
+    command: python -m uvicorn app.api:consumer --host 0.0.0.0 --port 8000
+    depends_on:
+      init: {condition: service_completed_successfully}
+    ports: ['127.0.0.1:8001:8000']
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ['127.0.0.1:59090:9090']
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    depends_on: [prometheus]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/warehouse.json:/var/lib/grafana/dashboards/warehouse.json:ro
+    ports: ['127.0.0.1:3000:3000']
+
+volumes:
+  python-deps:
+  kafka:
+  cassandra-1:
+  cassandra-2:
+  cassandra-3:
